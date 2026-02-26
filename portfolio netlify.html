@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tyler Bates — 3D Visualization</title>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@300;400;600;700&family=VT323&family=Rajdhani:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #080608;
+    --magenta: #ff006e;
+    --cyan: #00f5ff;
+    --text: #c8b8b8;
+    --dim: #4a3a3a;
+    --surface: #0e0a0e;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    overflow-x: hidden;
+    cursor: none;
+  }
+
+  /* CROSSHAIR */
+  .crosshair {
+    position: fixed;
+    pointer-events: none;
+    z-index: 9999;
+    width: 18px; height: 18px;
+    transform: translate(-50%, -50%);
+    mix-blend-mode: difference;
+    opacity: 0;
+    transition: width 0.2s, height 0.2s;
+  }
+  .ch-h, .ch-v { position: absolute; background: #fff; }
+  .ch-h { width: 100%; height: 1px; top: 50%; transform: translateY(-50%); }
+  .ch-v { width: 1px; height: 100%; left: 50%; transform: translateX(-50%); }
+  .ch-dot {
+    position: absolute; width: 3px; height: 3px;
+    background: #fff; border-radius: 50%;
+    top: 50%; left: 50%; transform: translate(-50%, -50%);
+  }
+  .ch-gap {
+    position: absolute; width: 8px; height: 8px;
+    background: #000;
+    top: 50%; left: 50%; transform: translate(-50%, -50%);
+    z-index: 1;
+  }
+
+  /* RING */
+  .ch-ring {
+    position: fixed;
+    pointer-events: none;
+    z-index: 99;
+    width: 44px; height: 44px;
+    border: 1px solid rgba(255,0,110,0.35);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    opacity: 0;
+    transition: width 0.25s, height 0.25s, border-color 0.25s, border-radius 0.25s;
+  }
+
+  body.on-target .crosshair { width: 22px; height: 22px; }
+  body.on-target .ch-ring {
+    width: 30px; height: 30px;
+    border-color: rgba(255,0,110,0.8);
+    border-radius: 0;
+  }
+  body.on-target .ch-gap { background: transparent; }
+
+  /* NOISE */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 1;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    background-size: 200px 200px;
+    pointer-events: none; opacity: 0.2;
+  }
+
+  /* BG CANVAS */
+  #bgCanvas {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  .jp-text {
+    position: fixed; right: 1.8rem; top: 50%;
+    transform: translateY(-50%);
+    font-family: serif; font-size: 0.9rem;
+    color: rgba(255,0,110,0.07);
+    writing-mode: vertical-rl; letter-spacing: 0.5em;
+    pointer-events: none; z-index: 3; user-select: none;
+  }
+
+  /* NAV */
+  nav {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 1.8rem 5rem;
+  }
+  .nav-logo {
+    font-family: Impact, sans-serif;
+    font-size: 1.7rem; letter-spacing: 0.2em;
+    color: #fff; position: relative; display: inline-block;
+  }
+  .nav-logo::before, .nav-logo::after {
+    content: 'TB'; position: absolute; top: 0; left: 0; opacity: 0;
+  }
+  .nav-logo:hover::before { color: var(--cyan); opacity: 0.8; animation: g1 0.35s steps(2) forwards; }
+  .nav-logo:hover::after  { color: var(--magenta); opacity: 0.8; animation: g2 0.35s steps(2) forwards; }
+  @keyframes g1 {
+    0%  { transform:translate(-3px,1px);  clip-path:inset(20% 0 60% 0); }
+    33% { transform:translate(3px,-1px);  clip-path:inset(50% 0 20% 0); }
+    66% { transform:translate(-2px,2px);  clip-path:inset(70% 0 5% 0);  }
+    100%{ opacity:0; }
+  }
+  @keyframes g2 {
+    0%  { transform:translate(3px,-1px);  clip-path:inset(60% 0 10% 0); }
+    33% { transform:translate(-3px,1px);  clip-path:inset(10% 0 70% 0); }
+    66% { transform:translate(2px,-2px);  clip-path:inset(30% 0 40% 0); }
+    100%{ opacity:0; }
+  }
+
+  .nav-links { display: flex; gap: 3rem; list-style: none; }
+  .nav-links a {
+    font-family: 'VT323', monospace;
+    font-size: 1.05rem; color: var(--dim);
+    text-decoration: none; letter-spacing: 0.15em;
+    text-transform: uppercase; transition: color 0.2s;
+  }
+  .nav-links a:hover { color: var(--magenta); }
+
+  /* HERO */
+  .hero {
+    position: relative; z-index: 10;
+    min-height: 100vh;
+    display: flex; flex-direction: column; justify-content: center;
+    padding: 0 5rem;
+  }
+  .hero-eyebrow {
+    font-family: 'VT323', monospace; font-size: 1rem; color: var(--magenta);
+    letter-spacing: 0.35em; margin-bottom: 1.2rem;
+    opacity: 0; animation: fadeUp 0.6s 0.15s forwards;
+  }
+  .hero-name {
+    font-family: 'Oswald', sans-serif; font-weight: 700;
+    font-size: clamp(4.5rem, 13vw, 12rem);
+    line-height: 0.9; color: #fff;
+    opacity: 0; animation: fadeUp 0.6s 0.3s forwards;
+  }
+  .hero-name span {
+    display: block;
+    text-shadow: 3px 2px 0 rgba(255,0,110,0.2), -3px -1px 0 rgba(0,245,255,0.15);
+  }
+  .hero-sub {
+    font-family: 'Rajdhani', sans-serif; font-weight: 300;
+    font-size: clamp(0.85rem, 1.8vw, 1.1rem);
+    color: var(--dim); letter-spacing: 0.3em;
+    text-transform: uppercase; margin-top: 2rem;
+    opacity: 0; animation: fadeUp 0.6s 0.45s forwards;
+  }
+  .hero-sub em { font-style: normal; color: var(--cyan); }
+  .status {
+    margin-top: 1.8rem; display: flex; align-items: center; gap: 0.6rem;
+    opacity: 0; animation: fadeUp 0.6s 0.6s forwards;
+  }
+  .status-dot {
+    width: 6px; height: 6px; background: #00ff88;
+    border-radius: 50%; animation: blink 1.5s steps(1) infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+  .status-text { font-family:'VT323',monospace; font-size:0.9rem; color:var(--dim); letter-spacing:0.15em; }
+  .hero-cta {
+    margin-top: 2.8rem; display: flex; gap: 1.2rem;
+    opacity: 0; animation: fadeUp 0.6s 0.75s forwards;
+  }
+
+  .btn {
+    font-family: Impact, sans-serif;
+    font-size: 0.95rem; letter-spacing: 0.2em;
+    text-transform: uppercase; text-decoration: none;
+    padding: 0.65rem 2rem;
+    border: 2px solid var(--magenta); color: var(--magenta);
+    position: relative; overflow: hidden;
+    transition: color 0.25s, transform 0.2s ease;
+    display: inline-block;
+  }
+  .btn::before {
+    content: ''; position: absolute; inset: 0;
+    background: var(--magenta);
+    transform: scaleX(0); transform-origin: left;
+    transition: transform 0.25s ease; z-index: -1;
+  }
+  .btn:hover { color: #000; }
+  .btn:hover::before { transform: scaleX(1); }
+  .btn-outline { border-color: var(--dim); color: var(--dim); }
+  .btn-outline::before { background: var(--dim); }
+  .btn-outline:hover { color: #000; }
+
+  .hero-rule {
+    position: absolute; bottom: 0; left: 5rem; right: 5rem; height: 1px;
+    background: linear-gradient(90deg, var(--magenta), transparent); opacity: 0.2;
+  }
+
+  .divider {
+    position: relative; z-index: 10;
+    display: flex; align-items: center; padding: 0 5rem; gap: 1.5rem;
+  }
+  .divider-line {
+    flex: 1; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255,0,110,0.2), transparent);
+  }
+  .divider-label {
+    font-family: 'VT323', monospace; font-size: 0.8rem;
+    color: rgba(255,0,110,0.3); letter-spacing: 0.3em; white-space: nowrap;
+  }
+
+  section { position: relative; z-index: 10; padding: 7rem 5rem; }
+  .section-eyebrow {
+    font-family: 'VT323', monospace; font-size: 0.9rem;
+    color: var(--magenta); letter-spacing: 0.3em;
+    text-transform: uppercase; margin-bottom: 0.4rem;
+  }
+  .section-title {
+    font-family: 'Oswald', sans-serif; font-weight: 700;
+    font-size: clamp(2.2rem, 4.5vw, 4rem);
+    color: #fff; letter-spacing: 0.02em; margin-bottom: 3.5rem; line-height: 1;
+  }
+
+  /* PORTFOLIO */
+  .portfolio-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 2px; }
+  .portfolio-item {
+    position: relative; overflow: hidden;
+    aspect-ratio: 4/3; background: var(--surface);
+  }
+  .portfolio-item.wide { grid-column: span 2; aspect-ratio: 16/9; }
+  .ph {
+    width: 100%; height: 100%;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 0.8rem;
+    background: #0b080f; transition: transform 0.5s ease;
+  }
+  .ph-num {
+    font-family: 'Oswald', sans-serif; font-weight: 700;
+    font-size: 4rem; color: rgba(255,0,110,0.05); line-height: 1;
+  }
+  .ph-label {
+    font-family: 'VT323', monospace; font-size: 0.8rem;
+    color: rgba(255,255,255,0.06); letter-spacing: 0.3em; text-transform: uppercase;
+  }
+  .item-over {
+    position: absolute; inset: 0;
+    background: linear-gradient(160deg, rgba(255,0,110,0.8) 0%, rgba(5,2,8,0.9) 100%);
+    display: flex; flex-direction: column; justify-content: flex-end;
+    padding: 1.5rem 1.8rem; opacity: 0; transition: opacity 0.35s;
+  }
+  .portfolio-item:hover .item-over { opacity: 1; }
+  .portfolio-item:hover .ph { transform: scale(1.04); }
+  .portfolio-item:hover img { transform: scale(1.06); }
+  .item-title {
+    font-family: 'Oswald', sans-serif; font-weight: 600;
+    font-size: 1.3rem; color: #fff; letter-spacing: 0.08em; margin-bottom: 0.2rem;
+  }
+  .item-cat {
+    font-family: 'VT323', monospace; font-size: 0.8rem;
+    color: rgba(255,255,255,0.55); letter-spacing: 0.15em;
+  }
+  .item-mark {
+    position: absolute; top: 0; right: 0;
+    width: 0; height: 0;
+    border-left: 16px solid transparent;
+    border-top: 16px solid var(--magenta); opacity: 0.4;
+  }
+
+  /* CONTACT */
+  .contact-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 6rem; align-items: start; }
+  .contact-intro {
+    font-family: 'Rajdhani', sans-serif; font-weight: 300;
+    font-size: 1.1rem; color: var(--dim); line-height: 1.9;
+    letter-spacing: 0.05em; margin-bottom: 2.5rem;
+  }
+  .contact-detail { display: flex; flex-direction: column; }
+  .contact-row {
+    display: flex; align-items: center; gap: 1rem;
+    padding: 0.9rem 0; border-bottom: 1px solid rgba(255,255,255,0.04);
+  }
+  .contact-row-label {
+    font-family: 'VT323', monospace; font-size: 0.8rem;
+    color: var(--magenta); letter-spacing: 0.2em; min-width: 65px;
+  }
+  .contact-row-val {
+    font-family: 'Rajdhani', sans-serif; font-size: 1rem;
+    color: var(--text); text-decoration: none; transition: color 0.2s;
+  }
+  .contact-row-val:hover { color: var(--cyan); }
+  .form-group { display: flex; flex-direction: column; gap: 0.7rem; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
+  input, textarea {
+    width: 100%; background: rgba(255,255,255,0.02);
+    border: none; border-bottom: 1px solid rgba(255,0,110,0.2);
+    color: var(--text); font-family: 'Rajdhani', sans-serif; font-size: 1rem;
+    letter-spacing: 0.05em; padding: 0.8rem 0.2rem; outline: none;
+    transition: border-color 0.3s;
+  }
+  input:focus, textarea:focus { border-bottom-color: var(--magenta); }
+  input::placeholder, textarea::placeholder {
+    color: var(--dim); font-family: 'VT323', monospace;
+    font-size: 0.85rem; letter-spacing: 0.15em;
+  }
+  textarea { height: 120px; resize: none; }
+
+  footer {
+    position: relative; z-index: 10; padding: 2rem 5rem;
+    border-top: 1px solid rgba(255,255,255,0.03);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .footer-copy { font-family:'VT323',monospace; font-size:0.85rem; color:var(--dim); letter-spacing:0.15em; }
+  .footer-sig { font-family:Impact,sans-serif; font-size:0.95rem; letter-spacing:0.4em; color:rgba(255,0,110,0.15); }
+
+  @keyframes fadeUp {
+    from { opacity:0; transform:translateY(20px); }
+    to   { opacity:1; transform:translateY(0); }
+  }
+</style>
+</head>
+<body>
+
+<div class="crosshair" id="crosshair">
+  <div class="ch-gap"></div>
+  <div class="ch-h"></div>
+  <div class="ch-v"></div>
+  <div class="ch-dot"></div>
+</div>
+<div class="ch-ring" id="chRing"></div>
+
+<canvas id="bgCanvas"></canvas>
+
+<div class="jp-text">タイラー・ベイツ　三次元　可視化</div>
+
+<nav>
+  <div class="nav-logo">TB</div>
+  <ul class="nav-links">
+    <li><a href="#work">Work</a></li>
+    <li><a href="#contact">Contact</a></li>
+  </ul>
+</nav>
+
+<section class="hero" id="home">
+  <div class="hero-eyebrow">3D Visualization Artist</div>
+  <div class="hero-name">
+    <span>Tyler</span>
+    <span>Bates</span>
+  </div>
+  <div class="hero-sub">Hard-Surface &nbsp;·&nbsp; <em>Product Rendering</em> &nbsp;·&nbsp; Mech &amp; Robot Design</div>
+  <div class="status">
+    <div class="status-dot"></div>
+    <span class="status-text">Available for freelance work</span>
+  </div>
+  <div class="hero-cta">
+    <a href="#work" class="btn magnetic">View Work</a>
+    <a href="#contact" class="btn btn-outline magnetic">Get in Touch</a>
+  </div>
+  <div class="hero-rule"></div>
+</section>
+
+<div class="divider">
+  <div class="divider-line"></div>
+  <div class="divider-label">// Selected Work //</div>
+  <div class="divider-line"></div>
+</div>
+
+<section id="work">
+  <div class="section-eyebrow">Portfolio</div>
+  <h2 class="section-title">Selected Work</h2>
+  <div class="portfolio-grid">
+
+    <div class="portfolio-item wide">
+      <img src="img1.png" alt="STMNT Product" style="width:100%;height:100%;object-fit:cover;display:block;transition:transform 0.5s ease;">
+      <div class="item-mark"></div>
+      <div class="item-over"><div class="item-title">STMNT — Box Concept</div><div class="item-cat">Product Visualization · Blender</div></div>
+    </div>
+
+    <div class="portfolio-item">
+      <img src="img2.png" alt="Grenade Blue" style="width:100%;height:100%;object-fit:cover;display:block;transition:transform 0.5s ease;">
+      <div class="item-mark"></div>
+      <div class="item-over"><div class="item-title">Tactical Grenade</div><div class="item-cat">Hard-Surface · Blender</div></div>
+    </div>
+
+    <div class="portfolio-item">
+      <img src="img3.png" alt="STMNT Product" style="width:100%;height:100%;object-fit:cover;display:block;transition:transform 0.5s ease;">
+      <div class="item-mark"></div>
+      <div class="item-over"><div class="item-title">STMNT Hair — Product Still</div><div class="item-cat">Product Rendering · Blender</div></div>
+    </div>
+
+    <div class="portfolio-item">
+      <img src="img6.png" alt="Grenade" style="width:100%;height:100%;object-fit:cover;display:block;transition:transform 0.5s ease;">
+      <div class="item-mark"></div>
+      <div class="item-over"><div class="item-title">Grenade — Alt Colorway</div><div class="item-cat">Hard-Surface · Blender</div></div>
+    </div>
+
+    <div class="portfolio-item wide">
+      <div class="ph"><div class="ph-num">05</div><div class="ph-label">Coming soon</div></div>
+      <div class="item-mark"></div>
+      <div class="item-over"><div class="item-title">Next Project</div><div class="item-cat">TBD · Blender</div></div>
+    </div>
+
+    <div class="portfolio-item">
+      <div class="ph"><div class="ph-num">06</div><div class="ph-label">Coming soon</div></div>
+      <div class="item-mark"></div>
+      <div class="item-over"><div class="item-title">Next Project</div><div class="item-cat">TBD · Blender</div></div>
+    </div>
+
+  </div>
+</section>
+
+<div class="divider">
+  <div class="divider-line"></div>
+  <div class="divider-label">// Contact //</div>
+  <div class="divider-line"></div>
+</div>
+
+<section id="contact">
+  <div class="section-eyebrow">Get in Touch</div>
+  <h2 class="section-title">Contact</h2>
+  <div class="contact-wrap">
+    <div>
+      <p class="contact-intro">Available for product visualization, hard-surface renders, mech design, and animation work. Let's build something.</p>
+      <div class="contact-detail">
+        <div class="contact-row">
+          <div class="contact-row-label">EMAIL</div>
+          <a href="mailto:Tyler.batesfamily@gmail.com" class="contact-row-val">Tyler.batesfamily@gmail.com</a>
+        </div>
+        <div class="contact-row">
+          <div class="contact-row-label">BASED</div>
+          <span class="contact-row-val">United States</span>
+        </div>
+        <div class="contact-row">
+          <div class="contact-row-label">STATUS</div>
+          <span class="contact-row-val" style="color:#00ff88;">Open to freelance</span>
+        </div>
+      </div>
+    </div>
+    <div class="form-group">
+      <div class="form-row">
+        <input type="text" placeholder="NAME">
+        <input type="email" placeholder="EMAIL">
+      </div>
+      <input type="text" placeholder="SUBJECT">
+      <textarea placeholder="MESSAGE"></textarea>
+      <a href="#" class="btn magnetic" style="align-self:flex-start;margin-top:0.5rem;" onclick="return false;">Send Message</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="footer-copy">© 2026 Tyler Bates</div>
+  <div class="footer-sig">TB</div>
+  <div class="footer-copy">3D Visualization</div>
+</footer>
+
+<script>
+(function() {
+  const canvas = document.getElementById('bgCanvas');
+  const crosshair = document.getElementById('crosshair');
+  const ring      = document.getElementById('chRing');
+
+  let mx = window.innerWidth / 2, my = window.innerHeight / 2;
+  let cx = mx, cy = my;
+  let rx = mx, ry = my;
+  let magnetTarget = null;
+  let started = false;
+
+  // Keep cursor hidden until first real mouse move
+  document.addEventListener('mousemove', function onFirst(e) {
+    mx = e.clientX; my = e.clientY;
+    cx = mx; cy = my; rx = mx; ry = my;
+    crosshair.style.opacity = '1';
+    ring.style.opacity = '0.6';
+    started = true;
+    document.removeEventListener('mousemove', onFirst);
+  }, { once: true });
+
+  // Flowing lines background
+  const ctx = canvas.getContext('2d');
+  let W, H;
+  function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+  resize();
+  window.addEventListener('resize', resize);
+
+  let mouseX = W / 2, mouseY = H / 2;
+  let smoothMX = W / 2, smoothMY = H / 2;
+  document.addEventListener('mousemove', function(e) {
+    mx = e.clientX; my = e.clientY;
+    mouseX = e.clientX; mouseY = e.clientY;
+  });
+
+  const lines = [];
+  const LINE_COUNT = 8;
+  for (let i = 0; i < LINE_COUNT; i++) {
+    lines.push({
+      y: (i / LINE_COUNT) * 1.2 - 0.1,
+      speed: 0.0002 + Math.random() * 0.0002,
+      offset: Math.random() * Math.PI * 2,
+      amp: 0.02 + Math.random() * 0.03,
+      freq: 1.2 + Math.random() * 1.5,
+      hue: i % 2 === 0 ? 'magenta' : 'cyan',
+      opacity: 0.12 + Math.random() * 0.1,
+      deflectBias: (i / LINE_COUNT - 0.5) * 1.4, // spread lines apart on deflect
+    });
+  }
+
+  let t = 0;
+  function drawLines() {
+    ctx.clearRect(0, 0, W, H);
+
+    // Smooth mouse lag for softer displacement
+    smoothMX += (mouseX - smoothMX) * 0.06;
+    smoothMY += (mouseY - smoothMY) * 0.06;
+
+    // Vignette
+    const vig = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, Math.max(W,H) * 0.75);
+    vig.addColorStop(0, 'rgba(8,6,8,0)');
+    vig.addColorStop(1, 'rgba(8,6,8,0.85)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+
+    lines.forEach(line => {
+      const baseY = line.y * H;
+      const radius = 300;
+
+      const steps = 400;
+      // Create horizontal gradient for this line
+      const grad = ctx.createLinearGradient(0, 0, W, 0);
+      const c = line.hue === 'magenta' ? '255,0,110' : '0,245,255';
+      grad.addColorStop(0,    `rgba(${c},0)`);
+      grad.addColorStop(0.15, `rgba(${c},${line.opacity * 0.6})`);
+      grad.addColorStop(0.5,  `rgba(${c},${line.opacity})`);
+      grad.addColorStop(0.85, `rgba(${c},${line.opacity * 0.6})`);
+      grad.addColorStop(1,    `rgba(${c},0)`);
+      for (let s = 0; s <= steps - 1; s++) {
+        const x = (s / steps) * W;
+        const xN = s / steps;
+        const xNext = ((s + 1) / steps) * W;
+        const xNNext = (s + 1) / steps;
+
+        // Thickness tapers at edges, peaks in middle
+        const taper = Math.pow(Math.sin(xN * Math.PI), 0.4);
+        const thickness = 0.4 + taper * 2.0;
+
+        const dx = x - smoothMX;
+        const dy = baseY - smoothMY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const dxN = xNext - smoothMX;
+        const dyN = baseY - smoothMY;
+        const distN = Math.sqrt(dxN * dxN + dyN * dyN);
+
+        const getY = (xn, ddx, ddy, dd) => {
+          let aeroY = 0;
+          if (dd < radius) {
+            const strength = (1 - dd / radius);
+            const angle = Math.atan2(ddy, ddx);
+            aeroY = (Math.sin(angle) + line.deflectBias) * strength * strength * 90;
+          }
+          const wave = Math.sin(xn * Math.PI * 2 * line.freq + t * line.speed * 60000 + line.offset) * line.amp * H * 0.35;
+          return baseY + wave + aeroY;
+        };
+
+        const y1 = getY(xN, dx, dy, dist);
+        const y2 = getY(xNNext, dxN, dyN, distN);
+
+        ctx.beginPath();
+        ctx.moveTo(x, y1);
+        ctx.lineTo(xNext, y2);
+        ctx.lineWidth = thickness;
+        ctx.strokeStyle = grad;
+        ctx.stroke();
+      }
+    });
+
+    t += 0.016;
+    requestAnimationFrame(drawLines);
+  }
+  drawLines();
+
+  // Magnetic buttons
+  document.querySelectorAll('.magnetic').forEach(function(el) {
+    el.addEventListener('mousemove', function(e) {
+      var rect = el.getBoundingClientRect();
+      var elCX = rect.left + rect.width  / 2;
+      var elCY = rect.top  + rect.height / 2;
+      var dx = e.clientX - elCX;
+      var dy = e.clientY - elCY;
+      el.style.transform = 'translate(' + (dx * 0.12) + 'px,' + (dy * 0.12) + 'px)';
+      magnetTarget = { x: elCX + dx * 0.2, y: elCY + dy * 0.2 };
+    });
+    el.addEventListener('mouseleave', function() {
+      el.style.transform = '';
+      magnetTarget = null;
+    });
+  });
+
+  // Hover state — explicitly exclude nav links
+  document.querySelectorAll('.portfolio-item, .btn, .contact-row-val').forEach(function(el) {
+    el.addEventListener('mouseenter', function() { document.body.classList.add('on-target'); });
+    el.addEventListener('mouseleave', function() { document.body.classList.remove('on-target'); });
+  });
+
+  // Scramble text — nav links only
+  var chars = 'アイウエオカキクケコサシスセソ!@#$%&*?';
+  document.querySelectorAll('.nav-links a').forEach(function(el) {
+    var original = el.textContent.trim();
+    el.addEventListener('mouseenter', function() {
+      document.body.classList.add('on-target');
+      if (el._scrambling) return;
+      el._scrambling = true;
+      var frame = 0;
+      var total = 14;
+      function step() {
+        if (frame > total) {
+          el.textContent = original;
+          el._scrambling = false;
+          return;
+        }
+        el.textContent = original.split('').map(function(ch, i) {
+          if (ch === ' ') return ' ';
+          if (frame / total > i / original.length) return ch;
+          return chars[Math.floor(Math.random() * chars.length)];
+        }).join('');
+        frame++;
+        setTimeout(step, 30);
+      }
+      step();
+    });
+    el.addEventListener('mouseleave', function() {
+      document.body.classList.remove('on-target');
+    });
+  });
+
+  // Animation loop
+  function tick() {
+    if (magnetTarget) {
+      cx += (magnetTarget.x - cx) * 0.18;
+      cy += (magnetTarget.y - cy) * 0.18;
+      rx += (magnetTarget.x - rx) * 0.1;
+      ry += (magnetTarget.y - ry) * 0.1;
+    } else {
+      cx += (mx - cx) * 0.55;
+      cy += (my - cy) * 0.55;
+      rx += (mx - rx) * 0.1;
+      ry += (my - ry) * 0.1;
+    }
+    crosshair.style.left = cx + 'px';
+    crosshair.style.top  = cy + 'px';
+    ring.style.left = rx + 'px';
+    ring.style.top  = ry + 'px';
+    requestAnimationFrame(tick);
+  }
+  tick();
+
+  // Scroll reveal
+  var obs = new IntersectionObserver(function(entries) {
+    entries.forEach(function(e) {
+      if (e.isIntersecting) {
+        e.target.style.opacity = '1';
+        e.target.style.transform = 'translateY(0)';
+      }
+    });
+  }, { threshold: 0.1 });
+
+  document.querySelectorAll('.portfolio-item, .contact-wrap, .section-title').forEach(function(el) {
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(20px)';
+    el.style.transition = 'opacity 0.6s ease, transform 0.6s ease';
+    obs.observe(el);
+  });
+})();
+</script>
+</body>
+</html>
